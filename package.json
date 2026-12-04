@@ -1,0 +1,17 @@
+{
+  "name": "monster-colosseum-tiktok-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bridge TikTok LIVE untuk Monster Colosseum (cloud-ready)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "tiktok-live-connector": "^2.0.0",
+    "ws": "^8.18.0"
+  }
+}
