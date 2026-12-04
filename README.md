@@ -1,48 +1,38 @@
-# Monster Colosseum — TikTok Bridge Cloud
+# Monster Colosseum — TikTok Bridge (Cloud)
 
-Paket ini menjalankan bridge TikTok LIVE di server gratis, jadi tidak perlu Termux menyala di HP.
+Runs the TikTok LIVE bridge on a free server, so no Termux is needed on the phone. It forwards likes, comments, gifts, follows, and shares to the game over WebSocket.
 
-## Rekomendasi: Render Free (paling gampang)
+## Deploy on Render (free)
 
-Render cocok karena bridge ini adalah Web Service Node.js dengan WebSocket. Batasnya: layanan gratis tidur setelah 15 menit tanpa trafik masuk, lalu bangun sekitar 1 menit saat ada koneksi baru. Game v76 mengirim ping WebSocket tiap 20 detik saat terhubung, jadi selama LIVE dan game terhubung, server terbantu tetap aktif.
+1. Create a GitHub repo and upload these files to its root: `server.js`, `package.json`, `render.yaml`, `Dockerfile`, `README.md`.
+2. On Render: **New → Blueprint** → select the repo → **Apply**. `render.yaml` sets everything (Node, free plan, `TIKTOK_USERNAME=`).
+3. When the deploy is **Live**, open `https://YOUR-SERVICE.onrender.com/health`. Healthy output looks like `{"ok":true,...}`.
 
-### Langkah Render
+Manual Web Service instead of Blueprint: Runtime **Node**, Build `npm install`, Start `npm start`, Instance **Free**, env `TIKTOK_USERNAME=`.
 
-1. Buat repo GitHub baru, upload isi folder ini: `server.js`, `package.json`, `render.yaml`, `README.md` (Dockerfile boleh ikut).
-2. Buka Render → **New** → **Blueprint** (atau Web Service) → hubungkan repo GitHub tersebut.
-3. Jika manual Web Service:
-   - Runtime: **Node**
-   - Build Command: `npm install`
-   - Start Command: `npm start`
-   - Instance: **Free**
-   - Environment Variable: `TIKTOK_USERNAME=yuarknow`
-4. Setelah deploy selesai, buka `https://NAMA-SERVICE.onrender.com/health`. Hasil sehat kira-kira: `{"ok":true,...,"tiktokConnected":false}` sebelum LIVE menyala.
-5. Di game **Monster_Colosseum_v76.html**, isi URL bridge dengan:
+## Connect the game
 
-   ```text
-   wss://NAMA-SERVICE.onrender.com
-   ```
+In Monster Colosseum's TikTok LIVE panel, paste your Render URL (`https://YOUR-SERVICE.onrender.com` — the game converts it to `wss://`) and click **Connect** until it shows connected.
 
-   Tanpa `:8765`. Klik **Hubungkan**. Koneksi pertama bisa menunggu sekitar 1 menit bila server sedang tidur.
-6. Nyalakan TikTok LIVE. Bridge mencoba connect ulang tiap 15 detik bila LIVE belum menyala. Cek `/health`: `tiktokConnected:true` berarti bridge sudah membaca LIVE.
+## Every LIVE
 
-## Alternatif selalu-nyala: Oracle Cloud Always Free / Google Cloud e2-micro
+1. Start the TikTok LIVE first.
+2. Open `/health` once to wake the server (free services sleep after 15 idle minutes and take ~1 minute to wake).
+3. Connect from the game. The game pings every 20 seconds, keeping the server awake during the stream.
 
-Pilih ini bila tidak mau server tidur sama sekali. Setup lebih teknis: buat VM Ubuntu, install Node 20, upload folder ini, jalankan `npm install`, lalu jalankan dengan systemd/pm2. Untuk alamat aman `wss://`, pakai domain/subdomain gratis (mis. DuckDNS) + Caddy sebagai reverse proxy HTTPS ke `localhost:8765`.
+Check `/health`: `tiktokConnected:true` means the bridge is reading your LIVE.
 
-Catatan Oracle: Always Free A1 setara 2 OCPU/12 GB, tetapi instance yang sangat idle selama 7 hari dapat direklamasi Oracle. Bridge kecil bisa terlihat idle bila jarang dipakai, jadi Render biasanya lebih praktis untuk pemakaian LIVE sesekali.
+## Billing safety
 
-## Lokal / Termux
+Free plan only. If the 750 free instance hours run out, the service is suspended until next month — not billed. Bandwidth beyond 5 GB is billed only when a payment method is saved, so simply don't add one. This bridge sends tiny JSON events, so usage stays far below both limits.
 
-Tetap bisa:
+## Troubleshooting
+
+- **TikTok won't connect / signing or 401/403/429 errors:** check `lastError` on `/health` and the Render logs. Cloud datacenter IPs are sometimes blocked by TikTok. Options: set a `SIGN_API_KEY` env var (Euler Stream key), or fall back to running the bridge in Termux on the phone (`ws://localhost:8765`).
+
+## Run locally
 
 ```bash
 npm install
-TIKTOK_USERNAME=yuarknow npm start
+TIKTOK_USERNAME= npm start
 ```
-
-Game lokal memakai `ws://localhost:8765` bila bridge dan game berada di HP/perangkat yang sama.
-
-## Jika cloud gagal connect TikTok
-
-Cek log server dan `/health` field `lastError`. Bila muncul error signing/401/403/429, IP datacenter cloud mungkin dibatasi TikTok/Euler Stream. Opsi: coba region Render lain, isi `SIGN_API_KEY` bila punya key Euler Stream, atau kembali ke Termux yang memakai IP jaringan HP.
