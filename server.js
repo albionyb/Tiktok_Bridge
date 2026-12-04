@@ -1,6 +1,8 @@
-// Monster Colosseum — TikTok LIVE Bridge (cloud-ready)
-// Render/Oracle/GCP: set env TIKTOK_USERNAME=yuarknow (tanpa @ juga boleh).
-// Game menghubungkan ke wss://alamat-server (Render) atau ws://localhost:8765 (lokal/Termux).
+// Monster Colosseum — TikTok LIVE Bridge (cloud-ready, hemat kredit)
+// Railway/Render: set env TIKTOK_USERNAME=yuarknow (tanpa @ juga boleh).
+// Koneksi TikTok hanya aktif saat game terhubung, jadi server bisa tidur saat idle
+// (Railway Free tidur setelah 5-10 menit tanpa trafik keluar; kredit $1/bulan awet).
+// Game menghubungkan ke wss://alamat-server (cloud) atau ws://localhost:8765 (lokal/Termux).
 const http = require('http');
 const WebSocket = require('ws');
 const lib = require('tiktok-live-connector');
@@ -23,6 +25,9 @@ let reconnectTimer = null;
 let lastError = '';
 let lastEventAt = 0;
 let pingsReceived = 0;
+let wantTikTok = false; // true hanya saat ada game terhubung
+let idleTimer = null;
+const IDLE_GRACE_MS = Number(process.env.TIKTOK_IDLE_GRACE_MS || 60000);
 
 function health() {
   return {
@@ -31,6 +36,7 @@ function health() {
     username: USERNAME,
     tiktokConnected,
     connecting,
+    tiktokWanted: wantTikTok,
     wsClients: wss ? wss.clients.size : 0,
     pingsReceived,
     lastEventAt: lastEventAt ? new Date(lastEventAt).toISOString() : null,
@@ -71,6 +77,7 @@ function broadcastStatus() {
 
 wss.on('connection', (ws, req) => {
   ws.isAlive = true;
+  startTikTok();
   console.log('Game terhubung dari', req.socket.remoteAddress || 'unknown');
   sendTo(ws, { type: 'status', tiktokConnected, username: USERNAME });
   ws.on('pong', () => { ws.isAlive = true; });
@@ -84,7 +91,14 @@ wss.on('connection', (ws, req) => {
       }
     } catch (_) {}
   });
-  ws.on('close', () => console.log('Game terputus'));
+  ws.on('close', () => {
+    console.log('Game terputus');
+    setTimeout(() => {
+      if (wss.clients.size === 0 && wantTikTok && !idleTimer) {
+        idleTimer = setTimeout(() => { idleTimer = null; stopTikTok(); }, IDLE_GRACE_MS);
+      }
+    }, 100);
+  });
 });
 
 // Heartbeat server->game. Game v72 juga mengirim {type:"ping"} tiap 20 detik,
@@ -131,17 +145,32 @@ tiktok.on('connected', () => {
 });
 tiktok.on('disconnected', () => {
   tiktokConnected = false;
-  console.log('TikTok terputus; reconnect dijadwalkan');
   broadcastStatus();
-  scheduleReconnect(5000);
+  if (wantTikTok) {
+    console.log('TikTok terputus; reconnect dijadwalkan');
+    scheduleReconnect(5000);
+  }
 });
 tiktok.on('error', (e) => {
   lastError = String((e && e.message) || e || 'error');
   console.log('TikTok error:', lastError);
 });
 
+function startTikTok() {
+  wantTikTok = true;
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  connectTikTok();
+}
+function stopTikTok() {
+  wantTikTok = false;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  try { tiktok.disconnect && tiktok.disconnect(); } catch (_) {}
+  tiktokConnected = false;
+  console.log('Tidak ada game terhubung; koneksi TikTok dihentikan (server boleh tidur)');
+  broadcastStatus();
+}
 function scheduleReconnect(ms) {
-  if (reconnectTimer) return;
+  if (!wantTikTok || reconnectTimer) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     connectTikTok();
@@ -149,7 +178,7 @@ function scheduleReconnect(ms) {
 }
 
 async function connectTikTok() {
-  if (connecting || tiktokConnected) return;
+  if (!wantTikTok || connecting || tiktokConnected) return;
   connecting = true;
   try {
     await tiktok.connect();
@@ -171,8 +200,7 @@ async function connectTikTok() {
 server.listen(PORT, HOST, () => {
   console.log(`Bridge aktif di http://${HOST}:${PORT} (health: /health)`);
   console.log(`TikTok username: @${USERNAME}`);
-  console.log('Game cloud: pakai wss://alamat-server (tanpa port) bila memakai Render/HTTPS.');
-  connectTikTok();
+  console.log('Game cloud: pakai wss://alamat-server (tanpa port). Koneksi TikTok mulai saat game terhubung.');
 });
 
 function shutdown() {
